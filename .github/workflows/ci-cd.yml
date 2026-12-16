@@ -59,7 +59,6 @@ jobs:
         run: |
           echo "$KUBE_CONFIG" > kubeconfig
           export KUBECONFIG=kubeconfig
-          kubectl apply -f k8s.yaml
           kubectl set image deploy/sandbox-manager server=${{ env.IMAGE }}:${{ github.sha }} -n pi-sandbox-system
           kubectl rollout status deploy/sandbox-manager -n pi-sandbox-system --timeout=180s
           rm -f kubeconfig
