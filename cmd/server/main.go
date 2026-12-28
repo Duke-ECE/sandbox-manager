@@ -35,6 +35,14 @@ import (
 //	MAX_OUTPUT_BYTES      (default 1048576) per-stream output truncation
 //	TOOLS                 (JSON, default {"shell":["/bin/sh","-c"],"python":["python3","-c"]})
 func main() {
+	if provider := os.Getenv("SANDBOX_PROVIDER"); provider == "aliyun" {
+		if err := runAlibaba(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	} else if provider != "" && provider != "kubernetes" {
+		log.Fatal("SANDBOX_PROVIDER must be kubernetes or aliyun")
+	}
 	restCfg, err := k8s.LoadRESTConfig()
 	if err != nil {
 		log.Fatalf("init manager: %v", err)

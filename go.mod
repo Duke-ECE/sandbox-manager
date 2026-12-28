@@ -4,6 +4,7 @@ go 1.25.5
 
 require (
 	github.com/Duke-ECE/protos v0.9.1
+	github.com/aliyun-fc/e2b-go-sdk v0.0.0-20260902102031-b539ebd3e79b
 	github.com/tencentcloud/CubeSandbox/sdk/go v0.7.3
 	google.golang.org/grpc v1.82.1
 	k8s.io/api v0.34.3
