@@ -95,7 +95,7 @@ func (c *Controller) Begin(ctx context.Context, session, owner, task string, now
 			key.SessionID = binding.StorageKey
 			return c.tasks.BeginForSession(ctx, key, session, task, capability(), now, time.Minute)
 		}
-		policy, err := c.CurrentPolicy(ctx)
+		policy, err := c.CurrentOwnerPolicy(ctx, owner)
 		if err != nil {
 			return WorkspaceDocument{}, err
 		}
@@ -108,7 +108,7 @@ func (c *Controller) Begin(ctx context.Context, session, owner, task string, now
 		return WorkspaceDocument{}, err
 	}
 	if doc.State.Lifecycle.Phase == PhaseReleased && doc.State.PendingOperation == "" && !doc.State.AdmissionClosed && doc.State.Lifecycle.ActiveTasks == 0 {
-		policy, err := c.CurrentPolicy(ctx)
+		policy, err := c.CurrentOwnerPolicy(ctx, owner)
 		if err != nil {
 			return WorkspaceDocument{}, err
 		}

@@ -2,6 +2,7 @@ package sessioncube
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -30,12 +31,30 @@ func (c *Controller) Inventory(ctx context.Context, after string, limit int) ([]
 	if limit < 1 || limit > 50 || ValidateWorkspacePage(c.deployment, after, limit) != nil {
 		return nil, "", ErrInvalid
 	}
-	// Allow one lookahead row after filtering the two reserved records.
-	docs, err := c.store.List(ctx, c.deployment, after, limit+3)
-	if err != nil {
-		return nil, "", err
+	var docs []WorkspaceDocument
+	cursor := after
+	for len(docs) <= limit {
+		batch, err := c.store.List(ctx, c.deployment, cursor, limit+3)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(batch) == 0 {
+			break
+		}
+		for _, doc := range batch {
+			if internalInventorySession(doc.SessionID) {
+				continue
+			}
+			docs = append(docs, doc)
+			if len(docs) > limit {
+				break
+			}
+		}
+		if len(docs) > limit || len(batch) < limit+3 {
+			break
+		}
+		cursor = batch[len(batch)-1].SessionID
 	}
-	docs = filterInventoryDocuments(docs)
 	next := ""
 	if len(docs) > limit {
 		docs = docs[:limit]
@@ -76,12 +95,6 @@ func (c *Controller) Inventory(ctx context.Context, after string, limit int) ([]
 	return entries, next, nil
 }
 
-func filterInventoryDocuments(docs []WorkspaceDocument) []WorkspaceDocument {
-	result := docs[:0]
-	for _, doc := range docs {
-		if doc.SessionID != policyRecordID && doc.SessionID != fleetRecordID {
-			result = append(result, doc)
-		}
-	}
-	return result
+func internalInventorySession(sessionID string) bool {
+	return sessionID == policyRecordID || sessionID == fleetRecordID || strings.HasPrefix(sessionID, ownerPolicyRecordPrefix)
 }

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func TestWorkspacePolicyRequiresSeparateAdministrativeToken(t *testing.T) {
+func TestWorkspacePolicyRequiresPrivilegedCallerToken(t *testing.T) {
 	controller := sessioncube.NewController(memory.NewWorkspaceStore(), "local", sessioncube.DefaultLifecyclePolicy())
 	h := NewLifecycleHandler(controller)
 	h.SetPolicyToken("policy-test")
@@ -28,34 +28,36 @@ func TestWorkspacePolicyRequiresSeparateAdministrativeToken(t *testing.T) {
 	}
 }
 
-func TestCapacityPolicyDistinguishesOmittedValueFromUnlimited(t *testing.T) {
+func TestOwnerPolicyCannotChangeDeploymentLimits(t *testing.T) {
 	controller := sessioncube.NewController(memory.NewWorkspaceStore(), "local", sessioncube.DefaultLifecyclePolicy())
 	handler := NewLifecycleHandler(controller)
 	handler.SetPolicyToken("policy-test")
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-workspace-policy-token", "policy-test"))
-	current, err := handler.GetWorkspacePolicy(ctx, &v3.GetWorkspacePolicyRequest{ActorId: "admin"})
+	deployment, err := controller.CurrentPolicy(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := current.GetCurrent().GetPolicy()
-	if policy.MaxAllocatedInstances == nil || policy.GetMaxAllocatedInstances() != 0 {
-		t.Fatal("default unlimited value must be explicit on the wire")
-	}
-	req := &v3.UpdateWorkspacePolicyRequest{ActorId: "admin", RequestId: "limit", ExpectedRevision: 1, Policy: policy}
 	one, zero := int64(1), int64(0)
-	policy.MaxAllocatedInstances = &one
-	if _, err := handler.UpdateWorkspacePolicy(ctx, req); err != nil {
+	deployment.Policy.MaxAllocatedInstances = one
+	if _, err := controller.UpdatePolicy(ctx, "deploy", "limit", deployment.Revision, deployment.Policy, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	req.RequestId, req.ExpectedRevision, policy.MaxAllocatedInstances = "old-client", 2, nil
-	result, err := handler.UpdateWorkspacePolicy(ctx, req)
-	if err != nil || result.GetRevision().GetPolicy().GetMaxAllocatedInstances() != 1 {
-		t.Fatalf("omitted field should preserve the configured limit: %v", err)
+	alice, err := handler.GetWorkspacePolicy(ctx, &v3.GetWorkspacePolicyRequest{ActorId: "alice"})
+	if err != nil || alice.GetCurrent().GetPolicy().GetMaxAllocatedInstances() != 1 {
+		t.Fatalf("owner did not inherit deployment limit: %v", err)
 	}
-	req.RequestId, req.ExpectedRevision, policy.MaxAllocatedInstances = "unlimited", 3, &zero
-	result, err = handler.UpdateWorkspacePolicy(ctx, req)
-	if err != nil || result.GetRevision().GetPolicy().GetMaxAllocatedInstances() != 0 {
-		t.Fatalf("explicit zero should clear the limit: %v", err)
+	update := alice.GetCurrent().GetPolicy()
+	update.IdleTimeoutSeconds = 45
+	update.MaxAllocatedInstances = &zero
+	next, err := handler.UpdateWorkspacePolicy(ctx, &v3.UpdateWorkspacePolicyRequest{
+		ActorId: "alice", RequestId: "pref", ExpectedRevision: alice.GetCurrent().GetRevision(), Policy: update,
+	})
+	if err != nil || next.GetRevision().GetPolicy().GetIdleTimeoutSeconds() != 45 || next.GetRevision().GetPolicy().GetMaxAllocatedInstances() != 1 {
+		t.Fatalf("owner policy update failed or changed deployment field: %+v, %v", next, err)
+	}
+	bob, err := handler.GetWorkspacePolicy(ctx, &v3.GetWorkspacePolicyRequest{ActorId: "bob"})
+	if err != nil || bob.GetCurrent().GetPolicy().GetIdleTimeoutSeconds() != 60 {
+		t.Fatalf("owner policy leaked: %+v, %v", bob, err)
 	}
 }
 

@@ -29,7 +29,7 @@ func (c *Controller) BindSession(ctx context.Context, session, owner, requested 
 	if c.directory == nil || key.Validate() != nil || (requested != "" && !ValidWorkspaceID(requested)) {
 		return WorkspaceBinding{}, ErrInvalid
 	}
-	policy, err := c.CurrentPolicy(ctx)
+	policy, err := c.CurrentOwnerPolicy(ctx, owner)
 	if err != nil {
 		return WorkspaceBinding{}, err
 	}

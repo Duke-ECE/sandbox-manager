@@ -2,7 +2,9 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Duke-ECE/sandbox-manager/internal/sessioncube"
 )
@@ -29,6 +31,18 @@ func TestInventoryScopesDeploymentAndSkipsInternalRecords(t *testing.T) {
 			},
 		})
 		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index := range 5 {
+		owner := fmt.Sprintf("policy-owner-%d", index)
+		current, err := controller.CurrentOwnerPolicy(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy := current.Policy
+		policy.IdleTimeoutSeconds = 45
+		if _, err := controller.UpdateOwnerPolicy(ctx, owner, fmt.Sprintf("request-%d", index), current.Revision, policy, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
