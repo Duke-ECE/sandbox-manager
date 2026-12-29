@@ -55,6 +55,7 @@ type Client struct {
 	mu            sync.Mutex
 	active        map[string]*sandbox
 	createBlocked bool
+	recovered     map[string]string
 }
 
 func New(cfg Config) (*Client, error) {
@@ -79,6 +80,10 @@ func New(cfg Config) (*Client, error) {
 }
 
 func (c *Client) Create(ctx context.Context, sessionID, template string, ttl time.Duration) (sessioncube.Sandbox, error) {
+	return c.create(ctx, sessionID, template, ttl, false)
+}
+
+func (c *Client) create(ctx context.Context, sessionID, template string, ttl time.Duration, persistent bool) (sessioncube.Sandbox, error) {
 	if ttl < time.Second || ttl > 300*time.Second || sessionID == "" || template == "" {
 		return nil, sessioncube.ErrInvalid
 	}
@@ -90,8 +95,12 @@ func (c *Client) Create(ctx context.Context, sessionID, template string, ttl tim
 	// Fail closed even across different session IDs if the create outcome is unknown.
 	c.createBlocked = true
 	c.mu.Unlock()
-	sb, err := c.sdk.CreateSandbox(ctx, e2b.WithTemplate(template), e2b.WithTimeout(int(ttl/time.Second)),
-		e2b.WithMetadata(map[string]string{ownerKey: c.owner, sessionKey: sessionID}), e2b.WithInternetAccess(false))
+	opts := []e2b.SandboxCreateOption{e2b.WithTemplate(template), e2b.WithTimeout(int(ttl / time.Second)),
+		e2b.WithMetadata(map[string]string{ownerKey: c.owner, sessionKey: sessionID}), e2b.WithInternetAccess(false)}
+	if persistent {
+		opts = append(opts, e2b.WithLifecycle(e2b.SandboxLifecycle{OnTimeout: "pause", AutoResume: false}))
+	}
+	sb, err := c.sdk.CreateSandbox(ctx, opts...)
 	if err != nil {
 		return nil, safeError(ctx, err)
 	}
@@ -110,7 +119,7 @@ func (c *Client) Create(ctx context.Context, sessionID, template string, ttl tim
 		c.mu.Unlock()
 		return nil, safeError(ctx, err)
 	}
-	result := &sandbox{sdk: sb, client: c}
+	result := &sandbox{sdk: sb, client: c, persistent: persistent}
 	c.mu.Lock()
 	c.active[sb.SandboxID()] = result
 	c.createBlocked = false
@@ -123,8 +132,20 @@ func (c *Client) Create(ctx context.Context, sessionID, template string, ttl tim
 func (c *Client) Connect(ctx context.Context, id string) (sessioncube.Sandbox, error) {
 	c.mu.Lock()
 	sb := c.active[id]
+	session := c.recovered[id]
 	c.mu.Unlock()
 	if sb == nil {
+		if session != "" {
+			state, end, err := c.InspectManaged(ctx, id, session)
+			if err != nil {
+				return nil, err
+			}
+			lease := min(300*time.Second, time.Until(end).Truncate(time.Second))
+			if state != "running" || lease < time.Second {
+				return nil, sessioncube.ErrUnready
+			}
+			return c.ResumeManaged(ctx, id, session, lease)
+		}
 		return nil, sessioncube.ErrUnready
 	}
 	if _, err := c.sdk.GetSandboxInfo(ctx, id); err != nil {
@@ -173,8 +194,9 @@ func (c *Client) List(ctx context.Context) (map[string]string, error) {
 }
 
 type sandbox struct {
-	sdk    *e2b.Sandbox
-	client *Client
+	sdk        *e2b.Sandbox
+	client     *Client
+	persistent bool
 }
 
 func (s *sandbox) ID() string { return s.sdk.SandboxID() }
@@ -189,9 +211,11 @@ func (s *sandbox) Run(ctx context.Context, command string, timeout time.Duration
 	if err != nil && !errors.As(err, &exitErr) {
 		// A canceled HTTP stream does not prove the remote process stopped.
 		// Destroy the entire disposable pilot workspace on uncertain execution.
-		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = s.Kill(cleanup)
-		done()
+		if !s.persistent {
+			cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = s.Kill(cleanup)
+			done()
+		}
 		return sessioncube.CommandResult{}, safeError(ctx, err)
 	}
 	return sessioncube.CommandResult{ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr}, nil

@@ -35,6 +35,18 @@ import (
 //	MAX_OUTPUT_BYTES      (default 1048576) per-stream output truncation
 //	TOOLS                 (JSON, default {"shell":["/bin/sh","-c"],"python":["python3","-c"]})
 func main() {
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "check-workspace-state" {
+			log.Fatal("supported command: check-workspace-state")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := checkWorkspaceState(ctx); err != nil {
+			log.Fatal(err)
+		}
+		log.Print("workspace metadata preflight passed; lifecycle scheduler remains disabled")
+		return
+	}
 	if provider := os.Getenv("SANDBOX_PROVIDER"); provider == "aliyun" {
 		if err := runAlibaba(); err != nil {
 			log.Fatal(err)

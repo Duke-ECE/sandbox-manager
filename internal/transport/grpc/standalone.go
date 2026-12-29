@@ -20,6 +20,21 @@ func NewSessionServer(svc *sessioncube.Service, token string) (*googlegrpc.Serve
 	if svc == nil || token == "" {
 		return nil, fmt.Errorf("session service and service token are required")
 	}
+	server := authenticatedServer(token)
+	v3.RegisterSessionSandboxServiceServer(server, NewSessionHandler(svc))
+	return server, nil
+}
+
+func NewWorkspaceServer(handler *LifecycleHandler, token string) (*googlegrpc.Server, error) {
+	if handler == nil || token == "" {
+		return nil, fmt.Errorf("workspace service and service token are required")
+	}
+	server := authenticatedServer(token)
+	v3.RegisterWorkspaceLifecycleServiceServer(server, handler)
+	return server, nil
+}
+
+func authenticatedServer(token string) *googlegrpc.Server {
 	authorize := func(ctx context.Context) error {
 		md, _ := metadata.FromIncomingContext(ctx)
 		values := md.Get("authorization")
@@ -42,7 +57,6 @@ func NewSessionServer(svc *sessioncube.Service, token string) (*googlegrpc.Serve
 			return next(srv, stream)
 		}),
 	)
-	v3.RegisterSessionSandboxServiceServer(server, NewSessionHandler(svc))
 	reflection.Register(server)
-	return server, nil
+	return server
 }

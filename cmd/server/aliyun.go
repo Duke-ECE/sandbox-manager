@@ -36,6 +36,9 @@ func alibabaServer() (*grpc.Server, *sessioncube.Service, error) {
 }
 
 func runAlibaba() error {
+	if os.Getenv("SANDBOX_WORKSPACE_LIFECYCLE") == "1" {
+		return runWorkspaceLifecycle()
+	}
 	server, svc, err := alibabaServer()
 	if err != nil {
 		return err

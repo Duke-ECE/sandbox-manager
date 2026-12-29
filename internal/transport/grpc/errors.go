@@ -23,6 +23,10 @@ func toStatus(err error) error {
 		return status.Error(codes.DeadlineExceeded, "request deadline exceeded")
 	}
 	switch {
+	case errors.Is(err, sessioncube.ErrConflict):
+		return status.Error(codes.Aborted, err.Error())
+	case errors.Is(err, sessioncube.ErrRequestReuse):
+		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, sessioncube.ErrInvalid):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, sessioncube.ErrNotFound):

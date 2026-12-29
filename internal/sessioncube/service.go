@@ -73,6 +73,31 @@ type Service struct {
 	lost   map[string]struct{}
 }
 
+// BoundTools reuses the same path, size and edit semantics on a sandbox
+// already acquired by the lifecycle controller. It stays request-local.
+func BoundTools(sessionID string, sandbox Sandbox) *Service {
+	return &Service{
+		client: boundSandbox{sandbox},
+		cfg:    Config{MaxBytes: 1 << 20, MaxOutput: 1 << 20, MaxRun: 30 * time.Second},
+		byID:   map[string]*binding{sessionID: {sandboxID: sandbox.ID(), state: StateReady}},
+	}
+}
+
+type boundSandbox struct{ sandbox Sandbox }
+
+func (b boundSandbox) Connect(_ context.Context, id string) (Sandbox, error) {
+	if b.sandbox.ID() != id {
+		return nil, ErrNotFound
+	}
+	return b.sandbox, nil
+}
+func (boundSandbox) Create(context.Context, string, string, time.Duration) (Sandbox, error) {
+	return nil, ErrUnready
+}
+func (boundSandbox) List(context.Context) (map[string]string, error) {
+	return nil, ErrUnready
+}
+
 func New(client Client, cfg Config) (*Service, error) {
 	if client == nil || cfg.TemplateID == "" {
 		return nil, fmt.Errorf("%w: Cube client and template are required", ErrInvalid)
