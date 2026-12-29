@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,7 +25,14 @@ func alibabaServer() (*grpc.Server, *sessioncube.Service, error) {
 			return nil, nil, fmt.Errorf("%s is required in Alibaba mode", key)
 		}
 	}
-	client, err := aliyun.New(aliyun.Config{APIKey: os.Getenv("POLYAGENT_ALI_SANDBOX"), Region: envOr("ALI_SANDBOX_REGION", "cn-hangzhou"), Owner: os.Getenv("ALI_SANDBOX_OWNER")})
+	internetAccess, err := optionalBoolEnv("ALI_SANDBOX_INTERNET_ACCESS")
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := aliyun.New(aliyun.Config{
+		APIKey: os.Getenv("POLYAGENT_ALI_SANDBOX"), Region: envOr("ALI_SANDBOX_REGION", "cn-hangzhou"),
+		Owner: os.Getenv("ALI_SANDBOX_OWNER"), AllowInternetAccess: internetAccess,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -33,6 +42,21 @@ func alibabaServer() (*grpc.Server, *sessioncube.Service, error) {
 	}
 	server, err := transportgrpc.NewSessionServer(svc, os.Getenv("SANDBOX_SERVICE_TOKEN"))
 	return server, svc, err
+}
+
+// optionalBoolEnv reads an optional boolean deployment setting. An unset or
+// empty value returns nil so the provider default applies; a configured value
+// must parse as a Go boolean (1/0, true/false, t/f, yes/no is not accepted).
+func optionalBoolEnv(key string) (*bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil, nil
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s must be true or false", key)
+	}
+	return &value, nil
 }
 
 func runAlibaba() error {

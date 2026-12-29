@@ -45,6 +45,9 @@ func (t instanceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 type Config struct {
 	APIKey, Region, Owner string
+	// AllowInternetAccess controls outbound Internet access for new sandboxes.
+	// A nil value keeps the platform default: Internet access is allowed.
+	AllowInternetAccess *bool
 	// Transport is the external HTTP boundary; nil uses the standard transport.
 	Transport http.RoundTripper
 }
@@ -52,6 +55,7 @@ type Config struct {
 type Client struct {
 	sdk           *e2b.Client
 	owner         string
+	allowInternet bool
 	mu            sync.Mutex
 	active        map[string]*sandbox
 	createBlocked bool
@@ -76,7 +80,11 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{sdk: sdk, owner: cfg.Owner, active: make(map[string]*sandbox)}, nil
+	allowInternet := true
+	if cfg.AllowInternetAccess != nil {
+		allowInternet = *cfg.AllowInternetAccess
+	}
+	return &Client{sdk: sdk, owner: cfg.Owner, allowInternet: allowInternet, active: make(map[string]*sandbox)}, nil
 }
 
 func (c *Client) Create(ctx context.Context, sessionID, template string, ttl time.Duration) (sessioncube.Sandbox, error) {
@@ -99,7 +107,7 @@ func (c *Client) create(ctx context.Context, sessionID, template string, ttl tim
 		c.mu.Unlock()
 	}
 	opts := []e2b.SandboxCreateOption{e2b.WithTemplate(template), e2b.WithTimeout(int(ttl / time.Second)),
-		e2b.WithMetadata(map[string]string{ownerKey: c.owner, sessionKey: sessionID}), e2b.WithInternetAccess(false)}
+		e2b.WithMetadata(map[string]string{ownerKey: c.owner, sessionKey: sessionID}), e2b.WithInternetAccess(c.allowInternet)}
 	if persistent {
 		opts = append(opts, e2b.WithLifecycle(e2b.SandboxLifecycle{OnTimeout: "pause", AutoResume: false}))
 	}

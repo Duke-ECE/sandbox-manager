@@ -97,7 +97,7 @@ func TestLifecycleDoesNotRenewAndUsesBoundedCreate(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 				t.Fatal(err)
 			}
-			if b["timeout"] != float64(300) || b["autoPause"] != false || b["allow_internet_access"] != false || len(b["envVars"].(map[string]any)) != 0 {
+			if b["timeout"] != float64(300) || b["autoPause"] != false || b["allow_internet_access"] != true || len(b["envVars"].(map[string]any)) != 0 {
 				t.Fatalf("unsafe create: %v", b)
 			}
 			if b["metadata"].(map[string]any)["polyagent_owner"] != "test-deploy" || r.Header.Get("X-API-Key") != "fixture-key" {
@@ -133,6 +133,32 @@ func TestLifecycleDoesNotRenewAndUsesBoundedCreate(t *testing.T) {
 	}
 	if err := attached.Kill(ctx); err != nil || !deleted {
 		t.Fatalf("cleanup=%v deleted=%v", err, deleted)
+	}
+}
+
+func TestInternetAccessCanBeDisabled(t *testing.T) {
+	disabled := false
+	c, err := New(Config{APIKey: "fixture-key", Region: "cn-hangzhou", Owner: "test-deploy", AllowInternetAccess: &disabled, Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPost && r.URL.Path == "/filesystem.Filesystem/MakeDir" {
+			return reply(200, `{}`), nil
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/sandboxes" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["allow_internet_access"] != false {
+			t.Fatalf("allow_internet_access = %v, want false", body["allow_internet_access"])
+		}
+		return reply(201, `{"sandboxID":"sb-1","envdVersion":"0.6.4"}`), nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Create(context.Background(), "session-1", "base", time.Minute); err != nil {
+		t.Fatal(err)
 	}
 }
 

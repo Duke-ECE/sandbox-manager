@@ -94,11 +94,12 @@ are not returned to callers.
 
 Cost guardrails are deliberately fixed for this pilot: one concurrent session
 per manager replica, 300-second instance timeout with kill (not pause),
-30-second commands, no prewarming, no automatic resume or timeout renewal, no
-injected model/database credentials, and Internet access requested off. Files
-and returned stdout/stderr are limited to 1 MiB each. A command timeout or other
-uncertain execution failure triggers a bounded attempt to destroy the workspace;
-TTL remains the fallback if deletion fails. Initialization failures also attempt
+30-second commands, no prewarming, no automatic resume or timeout renewal, and
+no injected model/database credentials. Internet access is enabled by default
+and can be disabled with `ALI_SANDBOX_INTERNET_ACCESS=0`. Files and returned
+stdout/stderr are limited to 1 MiB each. A command timeout or other uncertain
+execution failure triggers a bounded attempt to destroy the workspace; TTL
+remains the fallback if deletion fails. Initialization failures also attempt
 cleanup. An uncertain create blocks further creates until restart and inspection.
 These are resource limits, not a currency budget or a promise of free usage.
 

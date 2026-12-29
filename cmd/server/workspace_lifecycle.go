@@ -32,7 +32,14 @@ func assembleWorkspaceLifecycle() (*workspaceAssembly, error) {
 		return nil, sessioncube.ErrInvalid
 	}
 	region := envOr("ALI_SANDBOX_REGION", "cn-hangzhou")
-	provider, err := aliyun.New(aliyun.Config{APIKey: os.Getenv("POLYAGENT_ALI_SANDBOX"), Region: region, Owner: owner})
+	internetAccess, err := optionalBoolEnv("ALI_SANDBOX_INTERNET_ACCESS")
+	if err != nil {
+		return nil, err
+	}
+	provider, err := aliyun.New(aliyun.Config{
+		APIKey: os.Getenv("POLYAGENT_ALI_SANDBOX"), Region: region, Owner: owner,
+		AllowInternetAccess: internetAccess,
+	})
 	if err != nil {
 		return nil, err
 	}

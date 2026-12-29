@@ -21,3 +21,22 @@ func TestAlibabaAssemblyWithoutKubernetes(t *testing.T) {
 		t.Fatal("missing credentials must fail closed")
 	}
 }
+
+func TestInternetAccessSettingParsesOptionalBoolean(t *testing.T) {
+	t.Setenv("ALI_SANDBOX_INTERNET_ACCESS", "")
+	if value, err := optionalBoolEnv("ALI_SANDBOX_INTERNET_ACCESS"); err != nil || value != nil {
+		t.Fatalf("unset setting = %v, %v; want nil default", value, err)
+	}
+	t.Setenv("ALI_SANDBOX_INTERNET_ACCESS", "0")
+	if value, err := optionalBoolEnv("ALI_SANDBOX_INTERNET_ACCESS"); err != nil || value == nil || *value {
+		t.Fatalf("disabled setting = %v, %v; want false", value, err)
+	}
+	t.Setenv("ALI_SANDBOX_INTERNET_ACCESS", "true")
+	if value, err := optionalBoolEnv("ALI_SANDBOX_INTERNET_ACCESS"); err != nil || value == nil || !*value {
+		t.Fatalf("enabled setting = %v, %v; want true", value, err)
+	}
+	t.Setenv("ALI_SANDBOX_INTERNET_ACCESS", "sometimes")
+	if _, err := optionalBoolEnv("ALI_SANDBOX_INTERNET_ACCESS"); err == nil {
+		t.Fatal("invalid setting was accepted")
+	}
+}
