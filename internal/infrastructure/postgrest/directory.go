@@ -113,6 +113,15 @@ func (s *WorkspaceStore) directoryRequest(ctx context.Context, method, path stri
 		}
 	case 409:
 		return sessioncube.ErrConflict
+	case http.StatusTooManyRequests:
+		if path == "rpc/reserve_sandbox_workspace" {
+			var problem struct {
+				Code string `json:"code"`
+			}
+			if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem) == nil && problem.Code == "PT429" {
+				return sessioncube.ErrCapacity
+			}
+		}
 	}
 	if res.StatusCode != http.StatusOK {
 		return sessioncube.ErrUnready

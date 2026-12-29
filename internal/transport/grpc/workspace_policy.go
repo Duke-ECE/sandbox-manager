@@ -30,6 +30,7 @@ func policyView(revision sessioncube.PolicyRevision) *v3.WorkspacePolicyRevision
 		IdlePauseEnabled: p.IdlePauseEnabled, IdleTimeoutSeconds: p.IdleTimeoutSeconds,
 		SleepRetentionSeconds: p.SleepRetentionSeconds, ProviderLeaseSeconds: p.ProviderLeaseSeconds,
 		ArchiveTimeoutSeconds: p.ArchiveTimeoutSeconds,
+		MaxAllocatedInstances: &p.MaxAllocatedInstances,
 	}}
 	if !revision.At.IsZero() {
 		result.CreatedAt = timestamppb.New(revision.At)
@@ -50,6 +51,7 @@ func (h *LifecycleHandler) GetWorkspacePolicy(ctx context.Context, _ *v3.GetWork
 		{Field: "sleep_retention_seconds", Minimum: 60, Maximum: 84000},
 		{Field: "provider_lease_seconds", Minimum: 106, Maximum: 300, ConstraintCode: "lease_must_cover_archive"},
 		{Field: "archive_timeout_seconds", Minimum: 15, Maximum: 120, ConstraintCode: "archive_must_fit_lease"},
+		{Field: "max_allocated_instances", Maximum: sessioncube.MaxConfigurableAllocations},
 	}}, nil
 }
 
@@ -70,6 +72,9 @@ func (h *LifecycleHandler) UpdateWorkspacePolicy(ctx context.Context, req *v3.Up
 	policy.SleepRetentionSeconds = input.GetSleepRetentionSeconds()
 	policy.ProviderLeaseSeconds = input.GetProviderLeaseSeconds()
 	policy.ArchiveTimeoutSeconds = input.GetArchiveTimeoutSeconds()
+	if input.MaxAllocatedInstances != nil {
+		policy.MaxAllocatedInstances = input.GetMaxAllocatedInstances()
+	}
 	next, err := h.controller.UpdatePolicy(ctx, req.GetActorId(), req.GetRequestId(), req.GetExpectedRevision(), policy, time.Now().UTC())
 	if err != nil {
 		return nil, toStatus(err)

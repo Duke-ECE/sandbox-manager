@@ -10,10 +10,11 @@ import (
 	"time"
 )
 
-// Controller is the opt-in local lifecycle assembly. Database CAS remains the
-// authority across processes; the mutex reduces local conflicts, not a lease.
+// Controller serializes work within each workspace locally. Database CAS and
+// the reservation transaction remain authoritative across processes.
 type Controller struct {
 	mu         sync.Mutex
+	locks      map[WorkspaceKey]*workspaceLock
 	store      WorkspaceStore
 	deployment string
 	policy     LifecyclePolicy
@@ -21,8 +22,34 @@ type Controller struct {
 	directory  WorkspaceDirectory
 }
 
+type workspaceLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 func NewController(store WorkspaceStore, deployment string, policy LifecyclePolicy) *Controller {
-	return &Controller{store: store, deployment: deployment, policy: policy, tasks: NewTaskService(store)}
+	return &Controller{locks: make(map[WorkspaceKey]*workspaceLock), store: store, deployment: deployment, policy: policy, tasks: NewTaskService(store)}
+}
+
+func (c *Controller) lockWorkspace(key WorkspaceKey) func() {
+	c.mu.Lock()
+	lock := c.locks[key]
+	if lock == nil {
+		lock = &workspaceLock{}
+		c.locks[key] = lock
+	}
+	lock.refs++
+	c.mu.Unlock()
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		c.mu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(c.locks, key)
+		}
+		c.mu.Unlock()
+	}
 }
 func (c *Controller) key(session, owner string) WorkspaceKey {
 	if session == fleetRecordID || session == policyRecordID {
@@ -50,12 +77,11 @@ func capability() string {
 	return hex.EncodeToString(bytes[:])
 }
 func (c *Controller) Begin(ctx context.Context, session, owner, task string, now time.Time) (WorkspaceDocument, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	key, workspace, err := c.sessionKey(ctx, session, owner)
 	if err != nil {
 		return WorkspaceDocument{}, err
 	}
+	defer c.lockWorkspace(key)()
 	doc, err := c.store.Load(ctx, key)
 	if errors.Is(err, ErrNotFound) {
 		if workspace != "" {
@@ -98,20 +124,18 @@ func (c *Controller) Begin(ctx context.Context, session, owner, task string, now
 	return c.tasks.BeginForSession(ctx, key, session, task, capability(), now, time.Minute)
 }
 func (c *Controller) Renew(ctx context.Context, session, owner, task, token string, now time.Time) (WorkspaceDocument, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	key, _, err := c.sessionKey(ctx, session, owner)
 	if err != nil {
 		return WorkspaceDocument{}, err
 	}
+	defer c.lockWorkspace(key)()
 	return c.tasks.RenewForSession(ctx, key, session, task, token, now, time.Minute)
 }
 func (c *Controller) End(ctx context.Context, session, owner, task, token string, now time.Time) (WorkspaceDocument, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	key, _, err := c.sessionKey(ctx, session, owner)
 	if err != nil {
 		return WorkspaceDocument{}, err
 	}
+	defer c.lockWorkspace(key)()
 	return c.tasks.EndForSession(ctx, key, session, task, token, now)
 }

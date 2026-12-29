@@ -9,12 +9,11 @@ import (
 // Release preserves the last committed archive if export, upload, or provider
 // deletion fails. Failed or uncertain actions keep the fleet reservation.
 func (c *Controller) Release(ctx context.Context, session, owner string, generation uint64, provider ManagedProvider, exporter WorkspaceExporter, writer ArchiveWriter, prefix string, now time.Time) (WorkspaceDocument, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if provider == nil || exporter == nil || writer == nil || !strings.HasSuffix(prefix, "/") || now.IsZero() {
 		return WorkspaceDocument{}, ErrInvalid
 	}
 	key := c.key(session, owner)
+	defer c.lockWorkspace(key)()
 	doc, err := c.store.Load(ctx, key)
 	if err != nil {
 		return doc, err
@@ -63,17 +62,9 @@ func (c *Controller) Release(ctx context.Context, session, owner string, generat
 	if err := provider.DestroyManaged(archiveCtx, doc.State.ProviderID, session); err != nil {
 		return WorkspaceDocument{}, err
 	}
-	allocation := doc.State.AllocationID
 	doc.State.ProviderID = ""
 	doc.State.AllocationID = ""
 	doc.State.Lifecycle.Phase = PhaseReleased
 	doc.State.Lifecycle.OperationInFlight = false
-	doc, err = c.store.CompareAndSwap(archiveCtx, key, doc.Revision, doc.State)
-	if err != nil {
-		return doc, err
-	}
-	if err := ReleaseFleet(archiveCtx, c.store, c.deployment, allocation); err != nil {
-		return WorkspaceDocument{}, err
-	}
-	return doc, nil
+	return c.store.CompareAndSwap(archiveCtx, key, doc.Revision, doc.State)
 }

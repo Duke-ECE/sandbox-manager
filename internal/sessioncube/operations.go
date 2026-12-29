@@ -48,8 +48,7 @@ func (c *Controller) RequestSessionAction(ctx context.Context, session, owner, i
 }
 
 func (c *Controller) requestAction(ctx context.Context, key WorkspaceKey, session, id string, generation uint64, action WorkspaceAction, now time.Time) (WorkspaceOperation, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer c.lockWorkspace(key)()
 	if !validID(id) || len(id) > 64 || now.IsZero() {
 		return WorkspaceOperation{}, ErrInvalid
 	}
@@ -189,8 +188,7 @@ func (c *Controller) completeAction(ctx context.Context, key WorkspaceKey, op Wo
 }
 
 func (c *Controller) resume(ctx context.Context, key WorkspaceKey, generation uint64, provider ManagedProvider, now time.Time) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer c.lockWorkspace(key)()
 	doc, err := c.store.Load(ctx, key)
 	if err != nil {
 		return err

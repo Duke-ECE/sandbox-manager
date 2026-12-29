@@ -26,26 +26,36 @@ func (c *Client) CheckManagedStartup(ctx context.Context) error {
 }
 
 func (c *Client) ListOwnedManaged(ctx context.Context) (map[string]sessioncube.ProviderObservation, error) {
-	page, err := c.sdk.ListSandboxes(ctx, &e2b.SandboxQuery{
+	query := &e2b.SandboxQuery{
 		Metadata: map[string]string{ownerKey: c.owner},
 		State:    []e2b.SandboxState{e2b.SandboxStateRunning, e2b.SandboxStatePaused},
-	}, 100, "")
-	if err != nil {
-		return nil, safeError(ctx, err)
-	}
-	if page.HasNext || len(page.Items) > 1 {
-		return nil, sessioncube.ErrUnready
 	}
 	result := make(map[string]sessioncube.ProviderObservation)
 	recovered := make(map[string]string)
-	for _, item := range page.Items {
-		session := item.Metadata[sessionKey]
-		state, end, err := c.InspectManaged(ctx, item.SandboxID, session)
+	seen := make(map[string]bool)
+	for token := ""; ; {
+		page, err := c.sdk.ListSandboxes(ctx, query, 100, token)
 		if err != nil {
-			return nil, err
+			return nil, safeError(ctx, err)
 		}
-		result[item.SandboxID] = sessioncube.ProviderObservation{SessionID: session, State: state, EndAt: end}
-		recovered[item.SandboxID] = session
+		for _, item := range page.Items {
+			session := item.Metadata[sessionKey]
+			if item.Metadata[ownerKey] != c.owner || !sandboxIDPattern.MatchString(session) ||
+				!sandboxIDPattern.MatchString(item.SandboxID) || recovered[item.SandboxID] != "" ||
+				(item.State != e2b.SandboxStateRunning && item.State != e2b.SandboxStatePaused) {
+				return nil, sessioncube.ErrUnready
+			}
+			result[item.SandboxID] = sessioncube.ProviderObservation{SessionID: session, State: string(item.State), EndAt: item.EndAt}
+			recovered[item.SandboxID] = session
+		}
+		if !page.HasNext {
+			break
+		}
+		if page.NextToken == "" || seen[page.NextToken] {
+			return nil, sessioncube.ErrUnready
+		}
+		token = page.NextToken
+		seen[token] = true
 	}
 	c.mu.Lock()
 	c.recovered = recovered

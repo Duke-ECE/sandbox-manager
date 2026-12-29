@@ -61,13 +61,48 @@ func TestReleaseWaitsForCommittedArchive(t *testing.T) {
 		}
 		op = got.State.Operations[op.ID]
 		if fail {
-			if op.State != sessioncube.OperationFailed || provider.destroys != 0 {
+			if op.State != sessioncube.OperationFailed || provider.destroys != 0 || got.State.AllocationID == "" {
 				t.Fatal("release destroyed after failed upload")
 			}
-		} else if op.State != sessioncube.OperationSucceeded || provider.destroys != 1 || got.State.ProviderID != "" || got.State.Archive == nil {
+		} else if op.State != sessioncube.OperationSucceeded || provider.destroys != 1 || got.State.ProviderID != "" || got.State.Archive == nil || got.State.AllocationID != "" {
 			t.Fatalf("release did not preserve archive and free compute: %v", err)
-		} else if err := sessioncube.ReserveFleet(ctx, store, "local", "next"); err != nil {
-			t.Fatalf("release did not free quota: %v", err)
+		}
+	}
+}
+
+func TestIndependentWorkspacesCanExecuteConcurrently(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	now := time.Now().UTC()
+	c := sessioncube.NewController(NewWorkspaceStore(), "dev", sessioncube.DefaultLifecyclePolicy())
+	entered := make(chan string, 2)
+	finished := make(chan error, 2)
+	for _, id := range []string{"workspace-a", "workspace-b"} {
+		task, err := c.Begin(ctx, id, "owner", "turn", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			finished <- c.Execute(ctx, id, "owner", "turn", task.State.Task.Token, &executionProvider{}, nil, "base", now, func(sessioncube.Sandbox) error {
+				entered <- id
+				<-ctx.Done()
+				return nil
+			})
+		}()
+	}
+	for range 2 {
+		select {
+		case <-entered:
+		case err := <-finished:
+			t.Fatalf("workspace stopped before parallel execution: %v", err)
+		case <-ctx.Done():
+			t.Fatal("independent workspace execution serialized")
+		}
+	}
+	cancel()
+	for range 2 {
+		if err := <-finished; err != nil {
+			t.Fatal(err)
 		}
 	}
 }

@@ -13,12 +13,11 @@ type PauseProvider interface {
 // their durable reservation; another worker may inspect but must not take over
 // or admit tools until it has reconciled the provider action.
 func (c *Controller) Pause(ctx context.Context, session, owner string, generation uint64, provider PauseProvider, now time.Time) (WorkspaceDocument, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if provider == nil || now.IsZero() {
 		return WorkspaceDocument{}, ErrInvalid
 	}
 	key := c.key(session, owner)
+	defer c.lockWorkspace(key)()
 	doc, err := c.store.Load(ctx, key)
 	if err != nil {
 		return doc, err

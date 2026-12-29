@@ -10,6 +10,10 @@ import (
 )
 
 var ErrConflict = errors.New("workspace revision conflict")
+var ErrCapacity = errors.New("deployment sandbox instance limit reached")
+
+// Reserved by older deployments. Keep it out of workspace listings.
+const fleetRecordID = "_polyagent_fleet"
 
 type WorkspaceKey struct {
 	DeploymentID string `json:"deployment_id"`
@@ -33,7 +37,6 @@ type WorkspaceState struct {
 	Operations       map[string]WorkspaceOperation `json:"operations,omitempty"`
 	PendingOperation string                        `json:"pending_operation,omitempty"`
 	AllocationID     string                        `json:"allocation_id,omitempty"`
-	AbandonedCreate  bool                          `json:"abandoned_create,omitempty"`
 	Task             *TaskLease                    `json:"task,omitempty"`
 	AdmissionClosed  bool                          `json:"admission_closed,omitempty"`
 	ProviderID       string                        `json:"provider_id"`
@@ -56,6 +59,9 @@ type WorkspaceDocument struct {
 type WorkspaceStore interface {
 	Load(context.Context, WorkspaceKey) (WorkspaceDocument, error)
 	CompareAndSwap(context.Context, WorkspaceKey, int64, WorkspaceState) (WorkspaceDocument, error)
+	// ReserveWorkspace counts existing allocations and reserves this one in
+	// the same transaction. Zero in the current deployment policy is unlimited.
+	ReserveWorkspace(context.Context, WorkspaceKey, int64, WorkspaceState) (WorkspaceDocument, error)
 	List(context.Context, string, string, int) ([]WorkspaceDocument, error)
 }
 
@@ -104,6 +110,15 @@ func ValidateWorkspaceWrite(key WorkspaceKey, revision int64, state WorkspaceSta
 		return ErrInvalid
 	}
 	return state.Validate()
+}
+
+func ValidateWorkspaceReservation(key WorkspaceKey, revision int64, state WorkspaceState) error {
+	if revision < 1 || key.SessionID == policyRecordID || key.SessionID == fleetRecordID ||
+		!validID(state.AllocationID) || state.ProviderID != "" ||
+		state.Lifecycle.Phase != PhaseReleased || !state.Lifecycle.OperationInFlight {
+		return ErrInvalid
+	}
+	return ValidateWorkspaceWrite(key, revision, state)
 }
 
 func ValidateWorkspacePage(deployment, after string, limit int) error {

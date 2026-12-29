@@ -2,11 +2,12 @@ package memory
 
 import (
 	"context"
-	"github.com/Duke-ECE/sandbox-manager/internal/sessioncube"
 	"maps"
 	"slices"
 	"sort"
 	"sync"
+
+	"github.com/Duke-ECE/sandbox-manager/internal/sessioncube"
 )
 
 type WorkspaceStore struct {
@@ -61,6 +62,39 @@ func (s *WorkspaceStore) CompareAndSwap(ctx context.Context, key sessioncube.Wor
 		return sessioncube.WorkspaceDocument{}, sessioncube.ErrConflict
 	}
 	row = sessioncube.WorkspaceDocument{WorkspaceKey: key, Revision: revision + 1, State: state}
+	s.rows[id] = clone(row)
+	return clone(row), nil
+}
+
+func (s *WorkspaceStore) ReserveWorkspace(ctx context.Context, key sessioncube.WorkspaceKey, revision int64, state sessioncube.WorkspaceState) (sessioncube.WorkspaceDocument, error) {
+	if err := ctx.Err(); err != nil {
+		return sessioncube.WorkspaceDocument{}, err
+	}
+	if err := sessioncube.ValidateWorkspaceReservation(key, revision, state); err != nil {
+		return sessioncube.WorkspaceDocument{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := [2]string{key.DeploymentID, key.SessionID}
+	row, exists := s.rows[id]
+	if !exists || row.WorkspaceKey != key || row.Revision != revision || row.State.AllocationID != "" ||
+		row.State.ProviderID != "" || row.State.Lifecycle.OperationInFlight {
+		return sessioncube.WorkspaceDocument{}, sessioncube.ErrConflict
+	}
+	limit := s.rows[[2]string{key.DeploymentID, "_polyagent_policy"}].State.Policy.MaxAllocatedInstances
+	if limit > 0 {
+		var used int64
+		for _, row := range s.rows {
+			if row.DeploymentID == key.DeploymentID && row.State.AllocationID != "" {
+				used++
+			}
+		}
+		if used >= limit {
+			return sessioncube.WorkspaceDocument{}, sessioncube.ErrCapacity
+		}
+	}
+	row.State = state
+	row.Revision++
 	s.rows[id] = clone(row)
 	return clone(row), nil
 }

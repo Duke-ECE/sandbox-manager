@@ -2,7 +2,6 @@ package sessioncube
 
 import (
 	"context"
-	"errors"
 	"time"
 )
 
@@ -16,15 +15,11 @@ type ManagedInventory interface {
 	ListOwnedManaged(context.Context) (map[string]ProviderObservation, error)
 }
 
-// RecoverOwned inspects without waking. A stable durable binding and matching
-// allocation are required before a worker may later attach or resume it.
+// RecoverOwned inspects without waking. A stable durable workspace allocation
+// is required before a worker may later attach or resume an instance.
 func (c *Controller) RecoverOwned(ctx context.Context, inventory ManagedInventory, now time.Time) error {
 	observed, err := inventory.ListOwnedManaged(ctx)
 	if err != nil {
-		return err
-	}
-	quota, err := c.store.Load(ctx, WorkspaceKey{DeploymentID: c.deployment, SessionID: fleetRecordID, OwnerID: fleetRecordID})
-	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
 	matched := make(map[string]bool)
@@ -39,7 +34,7 @@ func (c *Controller) RecoverOwned(ctx context.Context, inventory ManagedInventor
 				continue
 			}
 			remote, ok := observed[state.ProviderID]
-			if !ok || remote.SessionID != doc.SessionID || matched[state.ProviderID] || state.AllocationID == "" || state.AllocationID != quota.State.ProviderID {
+			if !ok || remote.SessionID != doc.SessionID || matched[state.ProviderID] || !validID(state.AllocationID) {
 				return ErrUnready
 			}
 			matched[state.ProviderID] = true

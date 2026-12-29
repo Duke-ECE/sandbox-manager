@@ -28,6 +28,37 @@ func TestWorkspacePolicyRequiresSeparateAdministrativeToken(t *testing.T) {
 	}
 }
 
+func TestCapacityPolicyDistinguishesOmittedValueFromUnlimited(t *testing.T) {
+	controller := sessioncube.NewController(memory.NewWorkspaceStore(), "local", sessioncube.DefaultLifecyclePolicy())
+	handler := NewLifecycleHandler(controller)
+	handler.SetPolicyToken("policy-test")
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-workspace-policy-token", "policy-test"))
+	current, err := handler.GetWorkspacePolicy(ctx, &v3.GetWorkspacePolicyRequest{ActorId: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := current.GetCurrent().GetPolicy()
+	if policy.MaxAllocatedInstances == nil || policy.GetMaxAllocatedInstances() != 0 {
+		t.Fatal("default unlimited value must be explicit on the wire")
+	}
+	req := &v3.UpdateWorkspacePolicyRequest{ActorId: "admin", RequestId: "limit", ExpectedRevision: 1, Policy: policy}
+	one, zero := int64(1), int64(0)
+	policy.MaxAllocatedInstances = &one
+	if _, err := handler.UpdateWorkspacePolicy(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	req.RequestId, req.ExpectedRevision, policy.MaxAllocatedInstances = "old-client", 2, nil
+	result, err := handler.UpdateWorkspacePolicy(ctx, req)
+	if err != nil || result.GetRevision().GetPolicy().GetMaxAllocatedInstances() != 1 {
+		t.Fatalf("omitted field should preserve the configured limit: %v", err)
+	}
+	req.RequestId, req.ExpectedRevision, policy.MaxAllocatedInstances = "unlimited", 3, &zero
+	result, err = handler.UpdateWorkspacePolicy(ctx, req)
+	if err != nil || result.GetRevision().GetPolicy().GetMaxAllocatedInstances() != 0 {
+		t.Fatalf("explicit zero should clear the limit: %v", err)
+	}
+}
+
 type lifecycleToolProvider struct{ sessioncube.ManagedProvider }
 type lifecycleToolSandbox struct{ sessioncube.Sandbox }
 

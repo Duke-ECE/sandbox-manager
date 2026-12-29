@@ -31,9 +31,6 @@ func TestAbandonedCreationRecoversOnlyAfterProviderConfirmsNoInstance(t *testing
 	state.Lifecycle.Phase = sessioncube.PhaseReleased
 	state.Lifecycle.OperationInFlight = true
 	state.Lifecycle.LastActivityAt = now
-	if err := sessioncube.ReserveFleet(ctx, store, "dev", state.AllocationID); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := store.CompareAndSwap(ctx, key, 0, state); err != nil {
 		t.Fatal(err)
 	}
@@ -54,35 +51,39 @@ func TestAbandonedCreationRecoversOnlyAfterProviderConfirmsNoInstance(t *testing
 	if err != nil || cleared.State.AllocationID != "" || cleared.State.Lifecycle.OperationInFlight {
 		t.Fatalf("abandoned allocation not cleared: %v", err)
 	}
-	if err := sessioncube.ReserveFleet(ctx, store, "dev", "next-create"); err != nil {
-		t.Fatalf("sandbox capacity still blocked: %v", err)
-	}
 }
 
 func TestAbandonedCreateCleanupKeepsAnotherWorkspacesReservation(t *testing.T) {
 	ctx := context.Background()
+	now := time.Now().UTC()
 	store := NewWorkspaceStore()
 	controller := sessioncube.NewController(store, "dev", sessioncube.DefaultLifecyclePolicy())
 	key, state := workspaceFixture()
 	state.ProviderID = ""
 	state.AllocationID = "old-create"
-	state.AbandonedCreate = true
 	state.Lifecycle.Phase = sessioncube.PhaseReleased
 	state.Lifecycle.OperationInFlight = true
+	state.Lifecycle.LastActivityAt = now.Add(-10 * time.Minute)
 	if _, err := store.CompareAndSwap(ctx, key, 0, state); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessioncube.ReserveFleet(ctx, store, "dev", "current-create"); err != nil {
+	otherKey, other := workspaceFixture()
+	otherKey.SessionID = "other"
+	other.AllocationID = "current-create"
+	other.ProviderID = "instance"
+	other.Lifecycle.Phase = sessioncube.PhaseSleeping
+	if _, err := store.CompareAndSwap(ctx, otherKey, 0, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.ReconcileAbandonedCreates(ctx, emptyRecoveryInventory{}, time.Now().UTC()); err != nil {
+	if err := controller.ReconcileAbandonedCreates(ctx, recoveryInventory{session: otherKey.SessionID}, now); err != nil {
 		t.Fatal(err)
 	}
 	cleared, err := store.Load(ctx, key)
-	if err != nil || cleared.State.AllocationID != "" || cleared.State.AbandonedCreate {
+	if err != nil || cleared.State.AllocationID != "" || cleared.State.Lifecycle.OperationInFlight {
 		t.Fatalf("cleanup did not resume: %v", err)
 	}
-	if err := sessioncube.ReleaseFleet(ctx, store, "dev", "current-create"); err != nil {
+	current, err := store.Load(ctx, otherKey)
+	if err != nil || current.State.AllocationID != other.AllocationID || current.State.ProviderID != other.ProviderID {
 		t.Fatalf("another workspace's reservation was modified: %v", err)
 	}
 }
@@ -96,9 +97,6 @@ func TestRecoverChecksDurableBindingAndPreservesSleep(t *testing.T) {
 	state.ProviderID = "instance"
 	state.AllocationID = "reservation"
 	state.Lifecycle.Phase = sessioncube.PhaseRunning
-	if err := sessioncube.ReserveFleet(ctx, store, "dev", state.AllocationID); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := store.CompareAndSwap(ctx, key, 0, state); err != nil {
 		t.Fatal(err)
 	}

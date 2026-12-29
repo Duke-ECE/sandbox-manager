@@ -94,6 +94,25 @@ func (s *WorkspaceStore) CompareAndSwap(ctx context.Context, key sessioncube.Wor
 	return rows[0], nil
 }
 
+func (s *WorkspaceStore) ReserveWorkspace(ctx context.Context, key sessioncube.WorkspaceKey, revision int64, state sessioncube.WorkspaceState) (sessioncube.WorkspaceDocument, error) {
+	if err := sessioncube.ValidateWorkspaceReservation(key, revision, state); err != nil {
+		return sessioncube.WorkspaceDocument{}, err
+	}
+	payload := map[string]any{
+		"p_deployment": key.DeploymentID, "p_session": key.SessionID, "p_owner": key.OwnerID,
+		"p_revision": revision, "p_state": state,
+	}
+	var rows []sessioncube.WorkspaceDocument
+	if err := s.directoryRequest(ctx, http.MethodPost, "rpc/reserve_sandbox_workspace", nil, payload, &rows); err != nil {
+		return sessioncube.WorkspaceDocument{}, err
+	}
+	if len(rows) != 1 || rows[0].WorkspaceKey != key || rows[0].Revision != revision+1 ||
+		rows[0].State.AllocationID != state.AllocationID || rows[0].State.Validate() != nil {
+		return sessioncube.WorkspaceDocument{}, sessioncube.ErrUnready
+	}
+	return rows[0], nil
+}
+
 func (s *WorkspaceStore) List(ctx context.Context, deployment, after string, limit int) ([]sessioncube.WorkspaceDocument, error) {
 	if err := sessioncube.ValidateWorkspacePage(deployment, after, limit); err != nil {
 		return nil, err

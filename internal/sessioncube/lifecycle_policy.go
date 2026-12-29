@@ -2,11 +2,14 @@ package sessioncube
 
 import "fmt"
 
+const MaxConfigurableAllocations = 1<<31 - 1
+
 // LifecyclePolicy is the timing subset of the administrator policy catalog.
 // Values are seconds on the wire, not Go duration nanoseconds. An instance must
 // pin a durable policy revision; changing defaults must not change live instances.
 // This target-policy model does not enable lifecycle scheduling in the pilot.
 type LifecyclePolicy struct {
+	MaxAllocatedInstances        int64 `json:"max_allocated_instances"`
 	IdlePauseEnabled             bool  `json:"idle_pause_enabled"`
 	IdleTimeoutSeconds           int64 `json:"idle_timeout_seconds"`
 	SleepRetentionSeconds        int64 `json:"sleep_retention_seconds"`
@@ -40,6 +43,9 @@ func DefaultLifecyclePolicy() LifecyclePolicy {
 }
 
 func (p LifecyclePolicy) Validate(limits LifecycleLimits) error {
+	if p.MaxAllocatedInstances < 0 || p.MaxAllocatedInstances > MaxConfigurableAllocations {
+		return fmt.Errorf("%w: sandbox instance limit is out of range", ErrInvalid)
+	}
 	// A representation ceiling prevents overflow in duration conversion and
 	// budget arithmetic. It is not a claim about supported cloud retention.
 	const maxSeconds = int64(365 * 24 * 60 * 60)

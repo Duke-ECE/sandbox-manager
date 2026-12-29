@@ -69,6 +69,7 @@ func (c *Controller) UpdatePolicy(ctx context.Context, actor, id string, expecte
 	// Only settings consumed by the local lifecycle may change. This protects
 	// provider ceilings and avoids pretending unsupported settings take effect.
 	fixed := policy
+	fixed.MaxAllocatedInstances = current.Policy.MaxAllocatedInstances
 	fixed.IdlePauseEnabled = current.Policy.IdlePauseEnabled
 	fixed.IdleTimeoutSeconds = current.Policy.IdleTimeoutSeconds
 	fixed.SleepRetentionSeconds = current.Policy.SleepRetentionSeconds

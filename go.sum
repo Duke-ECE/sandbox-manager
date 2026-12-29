@@ -6,6 +6,8 @@ github.com/Duke-ECE/protos v0.11.0 h1:UET8r1INUkZE9W10hw0iRHw+UNHE+wBSkNYuZ9Sl9S
 github.com/Duke-ECE/protos v0.11.0/go.mod h1:R1uudrgzNcZhKv0QBqCu+jcP77wg76uT8+57e1O5YrM=
 github.com/Duke-ECE/protos v0.12.0 h1:l2YYITkqr1b4+ncpbpcyw/i0AFMXCEuyEFL/upLyfu0=
 github.com/Duke-ECE/protos v0.12.0/go.mod h1:R1uudrgzNcZhKv0QBqCu+jcP77wg76uT8+57e1O5YrM=
+github.com/Duke-ECE/protos v0.13.0 h1:1jmBNFbYkTCnf3dgh9p24rxAke6gZQxaKBqNuHSbAaE=
+github.com/Duke-ECE/protos v0.13.0/go.mod h1:R1uudrgzNcZhKv0QBqCu+jcP77wg76uT8+57e1O5YrM=
 github.com/aliyun-fc/e2b-go-sdk v0.0.0-20260902102031-b539ebd3e79b h1:fSS8pDuWBlWSq3ExmQNH+EI0MtCj5A8DhCxDcdKU4A0=
 github.com/aliyun-fc/e2b-go-sdk v0.0.0-20260902102031-b539ebd3e79b/go.mod h1:nUjMLcw+8NsQlVoEJ4yVmEenfQ+LdTUfugzMRMJze78=
 github.com/aliyun/alibabacloud-oss-go-sdk-v2 v1.6.2 h1:LufQCozCZP4p+VEUl2EqvCU3jyAItAZC2Cx2Y63xTJ8=

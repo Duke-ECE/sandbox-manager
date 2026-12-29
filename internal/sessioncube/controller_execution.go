@@ -24,8 +24,6 @@ var localArchiveLimits = ArchiveLimits{MaxBytes: 100 << 20, MaxFileBytes: 1 << 2
 // identity before restoration ensures a failed restore cannot start a second
 // billable instance or expose a partial workspace to the next tool.
 func (c *Controller) Execute(ctx context.Context, session, owner, task, token string, provider ManagedProvider, archives ArchiveReader, template string, now time.Time, run func(Sandbox) error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if provider == nil || run == nil || template == "" {
 		return ErrInvalid
 	}
@@ -33,6 +31,7 @@ func (c *Controller) Execute(ctx context.Context, session, owner, task, token st
 	if err != nil {
 		return err
 	}
+	defer c.lockWorkspace(key)()
 	doc, err := c.store.Load(ctx, key)
 	if err != nil {
 		return err
@@ -61,13 +60,14 @@ func (c *Controller) Execute(ctx context.Context, session, owner, task, token st
 			return ErrUnready
 		}
 		state.AllocationID = capability()
-		if err := ReserveFleet(ctx, c.store, c.deployment, state.AllocationID); err != nil {
-			return err
-		}
 		record.WorkspaceGeneration++
 	}
 	record.OperationInFlight = true
-	doc, err = c.store.CompareAndSwap(ctx, key, doc.Revision, *state)
+	if create {
+		doc, err = c.store.ReserveWorkspace(ctx, key, doc.Revision, *state)
+	} else {
+		doc, err = c.store.CompareAndSwap(ctx, key, doc.Revision, *state)
+	}
 	if err != nil {
 		return err
 	}
