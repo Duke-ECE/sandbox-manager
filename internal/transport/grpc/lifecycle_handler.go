@@ -114,7 +114,12 @@ func projectWorkspace(doc sessioncube.WorkspaceDocument, scope *v3.WorkspaceScop
 		view.Phase = v3.WorkspacePhase_WORKSPACE_PHASE_ARCHIVING
 		view.SaveState = v3.WorkspaceSaveState_WORKSPACE_SAVE_STATE_SAVING
 	case sessioncube.PhaseReleased:
-		if state.Archive != nil {
+		if state.AllocationID != "" && record.OperationInFlight {
+			view.Phase = v3.WorkspacePhase_WORKSPACE_PHASE_UNKNOWN
+			if record.ActiveTasks > 0 {
+				view.Phase = v3.WorkspacePhase_WORKSPACE_PHASE_PROVISIONING
+			}
+		} else if state.Archive != nil {
 			view.Phase = v3.WorkspacePhase_WORKSPACE_PHASE_RELEASED
 			view.SaveState = v3.WorkspaceSaveState_WORKSPACE_SAVE_STATE_SAVED
 		}

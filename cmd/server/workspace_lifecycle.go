@@ -87,6 +87,8 @@ func runWorkspaceLifecycle() error {
 	go func() { done <- assembly.server.Serve(listener) }()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	recoveryTicker := time.NewTicker(15 * time.Second)
+	defer recoveryTicker.Stop()
 	slog.Info("Local Alibaba workspace lifecycle listening")
 	for {
 		select {
@@ -94,6 +96,13 @@ func runWorkspaceLifecycle() error {
 			return err
 		case <-ctx.Done():
 			return nil
+		case now := <-recoveryTicker.C:
+			check, cancel := context.WithTimeout(ctx, 20*time.Second)
+			err := assembly.controller.ReconcileAbandonedCreates(check, assembly.provider, now.UTC())
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("Abandoned sandbox creation reconciliation failed")
+			}
 		case now := <-ticker.C:
 			check, cancel := context.WithTimeout(ctx, 165*time.Second)
 			err := assembly.controller.RunPendingActions(check, assembly.provider, assembly.provider, assembly.archives, assembly.prefix, now.UTC())

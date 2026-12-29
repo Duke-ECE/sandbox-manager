@@ -135,6 +135,26 @@ func TestManagedRejectsUnboundedLeaseWithoutCloudCalls(t *testing.T) {
 	}
 }
 
+func TestManagedCreateUsesDurableGuardInsteadOfPilotLatch(t *testing.T) {
+	requests := 0
+	client := fixture(t, func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost || r.URL.Path != "/sandboxes" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		requests++
+		return reply(400, `{"message":"provider rejected create"}`), nil
+	})
+	provider := managed(t, client)
+	for range 2 {
+		if _, err := provider.CreateManaged(context.Background(), "s", "base", time.Minute); err == nil || errors.Is(err, sessioncube.ErrLimit) {
+			t.Fatalf("expected provider error, got %v", err)
+		}
+	}
+	if requests != 2 {
+		t.Fatalf("expected two independently admitted attempts, got %d provider requests", requests)
+	}
+}
+
 func TestManagedDestroyWaitsForConfirmedAbsence(t *testing.T) {
 	reads, deletes := 0, 0
 	c := fixture(t, func(r *http.Request) (*http.Response, error) {

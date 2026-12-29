@@ -33,6 +33,7 @@ type WorkspaceState struct {
 	Operations       map[string]WorkspaceOperation `json:"operations,omitempty"`
 	PendingOperation string                        `json:"pending_operation,omitempty"`
 	AllocationID     string                        `json:"allocation_id,omitempty"`
+	AbandonedCreate  bool                          `json:"abandoned_create,omitempty"`
 	Task             *TaskLease                    `json:"task,omitempty"`
 	AdmissionClosed  bool                          `json:"admission_closed,omitempty"`
 	ProviderID       string                        `json:"provider_id"`

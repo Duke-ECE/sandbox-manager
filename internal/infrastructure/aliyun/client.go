@@ -87,14 +87,17 @@ func (c *Client) create(ctx context.Context, sessionID, template string, ttl tim
 	if ttl < time.Second || ttl > 300*time.Second || sessionID == "" || template == "" {
 		return nil, sessioncube.ErrInvalid
 	}
-	c.mu.Lock()
-	if c.createBlocked {
+	if !persistent {
+		c.mu.Lock()
+		if c.createBlocked {
+			c.mu.Unlock()
+			return nil, sessioncube.ErrLimit
+		}
+		// The disposable pilot uses a process-local guard. Managed creates use
+		// the controller's durable allocation and its inventory reconciliation.
+		c.createBlocked = true
 		c.mu.Unlock()
-		return nil, sessioncube.ErrLimit
 	}
-	// Fail closed even across different session IDs if the create outcome is unknown.
-	c.createBlocked = true
-	c.mu.Unlock()
 	opts := []e2b.SandboxCreateOption{e2b.WithTemplate(template), e2b.WithTimeout(int(ttl / time.Second)),
 		e2b.WithMetadata(map[string]string{ownerKey: c.owner, sessionKey: sessionID}), e2b.WithInternetAccess(false)}
 	if persistent {
@@ -114,15 +117,19 @@ func (c *Client) create(ctx context.Context, sessionID, template string, ttl tim
 		if killErr != nil {
 			return nil, fmt.Errorf("Alibaba workspace initialization and cleanup failed; instance TTL remains active")
 		}
-		c.mu.Lock()
-		c.createBlocked = false
-		c.mu.Unlock()
+		if !persistent {
+			c.mu.Lock()
+			c.createBlocked = false
+			c.mu.Unlock()
+		}
 		return nil, safeError(ctx, err)
 	}
 	result := &sandbox{sdk: sb, client: c, persistent: persistent}
 	c.mu.Lock()
 	c.active[sb.SandboxID()] = result
-	c.createBlocked = false
+	if !persistent {
+		c.createBlocked = false
+	}
 	c.mu.Unlock()
 	return result, nil
 }
