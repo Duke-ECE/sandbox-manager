@@ -3,6 +3,7 @@ module github.com/Duke-ECE/sandbox-manager
 go 1.25.5
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/Duke-ECE/protos v0.15.1
 	github.com/aliyun-fc/e2b-go-sdk v0.0.0-20260902102031-b539ebd3e79b
 	github.com/aliyun/alibabacloud-oss-go-sdk-v2 v1.6.2
@@ -25,7 +26,6 @@ require (
 	github.com/go-openapi/swag v0.23.0 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect

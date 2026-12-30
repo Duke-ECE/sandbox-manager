@@ -101,3 +101,47 @@ func archiveError(ctx context.Context) error {
 	}
 	return sessioncube.ErrUnready
 }
+
+func (s *ArchiveStore) PutUpload(ctx context.Context, key string, data []byte) error {
+	key = s.prefix + "incoming/" + key
+	if !s.validKey(key) {
+		return sessioncube.ErrInvalid
+	}
+	_, err := s.client.PutObject(ctx, &oss.PutObjectRequest{Bucket: oss.Ptr(s.bucket), Key: oss.Ptr(key), Body: bytes.NewReader(data), ContentType: oss.Ptr("application/octet-stream")})
+	if err != nil {
+		return archiveError(ctx)
+	}
+	return nil
+}
+
+func (s *ArchiveStore) GetUpload(ctx context.Context, key string, limit int64) ([]byte, error) {
+	key = s.prefix + "incoming/" + key
+	if !s.validKey(key) || limit < 0 || limit > 1<<20 {
+		return nil, sessioncube.ErrInvalid
+	}
+	res, err := s.client.GetObject(ctx, &oss.GetObjectRequest{Bucket: oss.Ptr(s.bucket), Key: oss.Ptr(key)})
+	if err != nil {
+		return nil, archiveError(ctx)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return nil, archiveError(ctx)
+	}
+	if int64(len(data)) > limit {
+		return nil, sessioncube.ErrLimit
+	}
+	return data, nil
+}
+
+func (s *ArchiveStore) DeleteUpload(ctx context.Context, key string) error {
+	key = s.prefix + "incoming/" + key
+	if !s.validKey(key) {
+		return sessioncube.ErrInvalid
+	}
+	_, err := s.client.DeleteObject(ctx, &oss.DeleteObjectRequest{Bucket: oss.Ptr(s.bucket), Key: oss.Ptr(key)})
+	if err != nil {
+		return archiveError(ctx)
+	}
+	return nil
+}

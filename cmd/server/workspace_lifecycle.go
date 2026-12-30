@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	"github.com/Duke-ECE/sandbox-manager/internal/infrastructure/postgrest"
 	"github.com/Duke-ECE/sandbox-manager/internal/sessioncube"
 	transportgrpc "github.com/Duke-ECE/sandbox-manager/internal/transport/grpc"
+	"github.com/Duke-ECE/sandbox-manager/internal/workspaceupload"
 	"google.golang.org/grpc"
 )
 
@@ -24,6 +26,7 @@ type workspaceAssembly struct {
 	archives   *aliyun.ArchiveStore
 	owner      string
 	prefix     string
+	template   string
 }
 
 func assembleWorkspaceLifecycle() (*workspaceAssembly, error) {
@@ -65,7 +68,7 @@ func assembleWorkspaceLifecycle() (*workspaceAssembly, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &workspaceAssembly{server: server, controller: controller, store: store, provider: provider, archives: archives, owner: owner, prefix: prefix}, nil
+	return &workspaceAssembly{server: server, controller: controller, store: store, provider: provider, archives: archives, owner: owner, prefix: prefix, template: template}, nil
 }
 
 func runWorkspaceLifecycle() error {
@@ -90,6 +93,35 @@ func runWorkspaceLifecycle() error {
 		return err
 	}
 	defer listener.Close()
+	if token := os.Getenv("WORKSPACE_UPLOAD_TOKEN"); token != "" {
+		uploads, err := workspaceupload.New(os.Getenv("WORKSPACE_UPLOAD_STATE_DIR"), token, assembly.archives,
+			workspaceupload.ManagerImporter(assembly.controller, assembly.provider, assembly.archives, assembly.template))
+		if err != nil {
+			return err
+		}
+		uploadListener, err := net.Listen("tcp", ":50054")
+		if err != nil {
+			return err
+		}
+		defer uploadListener.Close()
+		server := &http.Server{Handler: uploads.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second}
+		defer server.Close()
+		go func() { _ = server.Serve(uploadListener) }()
+		go func() {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				sweep, cancel := context.WithTimeout(ctx, 2*time.Minute)
+				uploads.Expire(sweep)
+				cancel()
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
 	done := make(chan error, 1)
 	go func() { done <- assembly.server.Serve(listener) }()
 	ticker := time.NewTicker(2 * time.Second)

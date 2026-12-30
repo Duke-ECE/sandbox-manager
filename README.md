@@ -34,6 +34,13 @@ consumed as the Go module `github.com/Duke-ECE/protos`:
 - `PutResource` and `GetResource` stream bounded files under `/workspace`.
 - `CloseSessionSandbox` destroys the workspace; `GetSessionSandboxStatus` reports the manager state.
 
+**Internal upload staging** — when `WORKSPACE_UPLOAD_TOKEN` is set, the
+workspace lifecycle manager also listens on private port 50054 for
+gateway-authenticated `/api/uploads*` batch staging and
+`POST /internal/uploads/<batch>/import`. Batch metadata lives under
+`WORKSPACE_UPLOAD_STATE_DIR`; bytes live in the workspace OSS bucket's
+`incoming/` prefix. It requires one manager replica in this first release.
+
 The pilot uses one manager replica. It recovers session bindings from Cube sandbox metadata at startup, but has no durable compare-and-swap store or service authentication yet. Do not enable it for general production traffic. See the [Cube integration design](https://github.com/Duke-ECE/managed-agents-design/tree/main/requirements/0005-cubesandbox-integration).
 
 Errors use standard gRPC status codes (`INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED`,
@@ -63,6 +70,8 @@ Errors use standard gRPC status codes (`INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED`,
 | `CUBE_MAX_RESOURCE_BYTES` | `1048576` | Maximum upload or download per file |
 | `CUBE_MAX_OUTPUT_BYTES` | `1048576` | Maximum stdout and stderr bytes returned per command |
 | `CUBE_MAX_RUN_SECONDS` | `60` | Hard cap on a command timeout |
+| `WORKSPACE_UPLOAD_TOKEN` | unset | Dedicated gateway bearer token for the private upload staging service; unset disables it |
+| `WORKSPACE_UPLOAD_STATE_DIR` | unset | Persistent directory for per-owner batch metadata; required when `WORKSPACE_UPLOAD_TOKEN` is set |
 
 ## Local development
 
