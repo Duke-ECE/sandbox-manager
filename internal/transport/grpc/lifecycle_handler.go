@@ -27,6 +27,14 @@ func NewManagedLifecycleHandler(controller *sessioncube.Controller, provider ses
 }
 
 func (h *LifecycleHandler) ExecuteWorkspaceTool(ctx context.Context, req *v3.ExecuteWorkspaceToolRequest) (*v3.ExecuteWorkspaceToolResponse, error) {
+	readOnlyTool := false
+	switch req.GetTool().(type) {
+	case *v3.ExecuteWorkspaceToolRequest_Read:
+		readOnlyTool = true
+	}
+	if err := checkToolPermission(req.GetPermissionMode(), readOnlyTool); err != nil {
+		return nil, toStatus(err)
+	}
 	scope := req.GetScope()
 	legacy := &v3.ExecuteToolRequest{SessionId: scope.GetSessionId(), TimeoutSeconds: req.GetTimeoutSeconds()}
 	readOnly := false

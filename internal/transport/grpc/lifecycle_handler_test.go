@@ -92,6 +92,27 @@ func TestLifecycleExecutesToolUsingTaskLease(t *testing.T) {
 	if err != nil || result.GetStdout() != "pwd" {
 		t.Fatalf("tool was not executed: %v", err)
 	}
+	readOnlyBash := &v3.ExecuteWorkspaceToolRequest{
+		Scope: scope, TaskId: "turn", LeaseToken: begun.LeaseToken, PermissionMode: "read-only",
+		Tool: &v3.ExecuteWorkspaceToolRequest_Bash{Bash: &v3.BashTool{Command: "pwd"}},
+	}
+	if _, err := h.ExecuteWorkspaceTool(ctx, readOnlyBash); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("read-only bash: code = %v, want PermissionDenied (err=%v)", status.Code(err), err)
+	}
+	readOnlyWrite := &v3.ExecuteWorkspaceToolRequest{
+		Scope: scope, TaskId: "turn", LeaseToken: begun.LeaseToken, PermissionMode: "read-only",
+		Tool: &v3.ExecuteWorkspaceToolRequest_Write{Write: &v3.WriteTool{Path: "a.txt", Content: "changed"}},
+	}
+	if _, err := h.ExecuteWorkspaceTool(ctx, readOnlyWrite); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("read-only write: code = %v, want PermissionDenied (err=%v)", status.Code(err), err)
+	}
+	unknownMode := &v3.ExecuteWorkspaceToolRequest{
+		Scope: scope, TaskId: "turn", LeaseToken: begun.LeaseToken, PermissionMode: "full-access",
+		Tool: &v3.ExecuteWorkspaceToolRequest_Read{Read: &v3.ReadTool{Path: "a.txt"}},
+	}
+	if _, err := h.ExecuteWorkspaceTool(ctx, unknownMode); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unknown permission: code = %v, want InvalidArgument (err=%v)", status.Code(err), err)
+	}
 }
 
 func TestLifecycleMissingReadDoesNotFenceTaskLease(t *testing.T) {

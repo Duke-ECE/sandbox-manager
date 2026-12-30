@@ -18,6 +18,24 @@ type SessionHandler struct {
 
 func NewSessionHandler(svc *sessioncube.Service) *SessionHandler { return &SessionHandler{svc: svc} }
 
+// checkToolPermission enforces the per-call permission preset before any
+// sandbox-side effect. Empty values keep legacy workspace-write behavior.
+// read-only permits inspection only: bash is rejected because its effects are
+// not confined to a read-only workspace mount.
+func checkToolPermission(mode string, readOnlyTool bool) error {
+	switch mode {
+	case "", "workspace-write":
+		return nil
+	case "read-only":
+		if readOnlyTool {
+			return nil
+		}
+		return sessioncube.ErrReadOnly
+	default:
+		return sessioncube.ErrInvalid
+	}
+}
+
 func sessionState(state sessioncube.State) v3.SessionSandboxState {
 	switch state {
 	case sessioncube.StateCreating:
@@ -42,6 +60,14 @@ func (h *SessionHandler) EnsureSessionSandbox(ctx context.Context, req *v3.Ensur
 }
 
 func (h *SessionHandler) ExecuteTool(ctx context.Context, req *v3.ExecuteToolRequest) (*v3.ExecuteToolResponse, error) {
+	readOnlyTool := false
+	switch req.GetTool().(type) {
+	case *v3.ExecuteToolRequest_Read:
+		readOnlyTool = true
+	}
+	if err := checkToolPermission(req.GetPermissionMode(), readOnlyTool); err != nil {
+		return nil, toStatus(err)
+	}
 	var result sessioncube.CommandResult
 	var truncated bool
 	var err error

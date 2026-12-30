@@ -33,6 +33,8 @@ func toStatus(err error) error {
 		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, sessioncube.ErrLimit):
 		return status.Error(codes.ResourceExhausted, err.Error())
+	case errors.Is(err, sessioncube.ErrReadOnly):
+		return status.Error(codes.PermissionDenied, err.Error())
 	case errors.Is(err, sessioncube.ErrCapacity):
 		return status.Error(codes.ResourceExhausted, err.Error())
 	case errors.Is(err, sessioncube.ErrUnready):

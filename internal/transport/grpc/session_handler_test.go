@@ -11,7 +11,9 @@ import (
 	v3 "github.com/Duke-ECE/protos/gen/go/sandbox/v3"
 	"github.com/Duke-ECE/sandbox-manager/internal/sessioncube"
 	googlegrpc "google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 )
 
@@ -101,6 +103,54 @@ func TestSessionV3OverGRPC(t *testing.T) {
 	}
 	if string(got) != "hi Cube" {
 		t.Fatalf("get: %q", got)
+	}
+	// A read-only workspace allows inspection but rejects mutations and
+	// commands before the sandbox executes them.
+	if _, err := client.ExecuteTool(ctx, &v3.ExecuteToolRequest{
+		SessionId:      "sess-test",
+		PermissionMode: "read-only",
+		Tool:           &v3.ExecuteToolRequest_Read{Read: &v3.ReadTool{Path: "hello.txt"}},
+	}); err != nil {
+		t.Fatalf("read-only read: %v", err)
+	}
+	if _, err := client.ExecuteTool(ctx, &v3.ExecuteToolRequest{
+		SessionId:      "sess-test",
+		PermissionMode: "read-only",
+		Tool:           &v3.ExecuteToolRequest_Write{Write: &v3.WriteTool{Path: "hello.txt", Content: "changed"}},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("read-only write: code = %v, want PermissionDenied (err=%v)", status.Code(err), err)
+	}
+	if _, err := client.ExecuteTool(ctx, &v3.ExecuteToolRequest{
+		SessionId:      "sess-test",
+		PermissionMode: "read-only",
+		Tool:           &v3.ExecuteToolRequest_Bash{Bash: &v3.BashTool{Command: "rm hello.txt"}},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("read-only bash: code = %v, want PermissionDenied (err=%v)", status.Code(err), err)
+	}
+	if _, err := client.ExecuteTool(ctx, &v3.ExecuteToolRequest{
+		SessionId:      "sess-test",
+		PermissionMode: "full-access",
+		Tool:           &v3.ExecuteToolRequest_Read{Read: &v3.ReadTool{Path: "hello.txt"}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unknown permission: code = %v, want InvalidArgument (err=%v)", status.Code(err), err)
+	}
+	get, err = client.GetResource(ctx, &v3.GetResourceRequest{SessionId: "sess-test", Path: "hello.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for {
+		reply, err := get.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, reply.GetChunk()...)
+	}
+	if string(got) != "hi Cube" {
+		t.Fatalf("read-only mutation changed the file: %q", got)
 	}
 	if _, err := client.CloseSessionSandbox(ctx, &v3.CloseSessionSandboxRequest{SessionId: "sess-test"}); err != nil {
 		t.Fatal(err)

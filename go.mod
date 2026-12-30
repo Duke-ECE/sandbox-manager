@@ -3,11 +3,12 @@ module github.com/Duke-ECE/sandbox-manager
 go 1.25.5
 
 require (
-	github.com/Duke-ECE/protos v0.14.0
+	github.com/Duke-ECE/protos v0.15.1
 	github.com/aliyun-fc/e2b-go-sdk v0.0.0-20260902102031-b539ebd3e79b
 	github.com/aliyun/alibabacloud-oss-go-sdk-v2 v1.6.2
 	github.com/tencentcloud/CubeSandbox/sdk/go v0.7.3
 	google.golang.org/grpc v1.82.1
+	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
 	k8s.io/api v0.34.3
 	k8s.io/apimachinery v0.34.3
 	k8s.io/client-go v0.34.3
@@ -45,7 +46,6 @@ require (
 	golang.org/x/text v0.36.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260414002931-afd174a4e478 // indirect
-	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect

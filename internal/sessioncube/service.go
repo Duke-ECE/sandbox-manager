@@ -16,6 +16,7 @@ var (
 	ErrNotFound = errors.New("session sandbox not found")
 	ErrLimit    = errors.New("session sandbox limit reached")
 	ErrUnready  = errors.New("session sandbox is not ready")
+	ErrReadOnly = errors.New("session workspace is read-only")
 )
 
 type State string
