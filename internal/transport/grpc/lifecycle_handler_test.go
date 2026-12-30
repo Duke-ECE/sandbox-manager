@@ -67,9 +67,15 @@ type lifecycleToolSandbox struct{ sessioncube.Sandbox }
 func (lifecycleToolProvider) CreateManaged(context.Context, string, string, time.Duration) (sessioncube.Sandbox, error) {
 	return lifecycleToolSandbox{}, nil
 }
+func (lifecycleToolProvider) Connect(context.Context, string) (sessioncube.Sandbox, error) {
+	return lifecycleToolSandbox{}, nil
+}
 func (lifecycleToolSandbox) ID() string { return "test-instance" }
 func (lifecycleToolSandbox) Run(_ context.Context, command string, _ time.Duration) (sessioncube.CommandResult, error) {
 	return sessioncube.CommandResult{Stdout: command}, nil
+}
+func (lifecycleToolSandbox) Read(context.Context, string, int) ([]byte, error) {
+	return nil, sessioncube.ErrNotFound
 }
 
 func TestLifecycleExecutesToolUsingTaskLease(t *testing.T) {
@@ -85,6 +91,25 @@ func TestLifecycleExecutesToolUsingTaskLease(t *testing.T) {
 	result, err := h.ExecuteWorkspaceTool(ctx, req)
 	if err != nil || result.GetStdout() != "pwd" {
 		t.Fatalf("tool was not executed: %v", err)
+	}
+}
+
+func TestLifecycleMissingReadDoesNotFenceTaskLease(t *testing.T) {
+	ctx := context.Background()
+	controller := sessioncube.NewController(memory.NewWorkspaceStore(), "local", sessioncube.DefaultLifecyclePolicy())
+	h := NewManagedLifecycleHandler(controller, lifecycleToolProvider{}, nil, "base")
+	scope := &v3.WorkspaceScope{SessionId: "session", OwnerId: "owner"}
+	begun, err := h.BeginWorkspaceTask(ctx, &v3.BeginWorkspaceTaskRequest{Scope: scope, TaskId: "turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := &v3.ExecuteWorkspaceToolRequest{Scope: scope, TaskId: "turn", LeaseToken: begun.LeaseToken, Tool: &v3.ExecuteWorkspaceToolRequest_Read{Read: &v3.ReadTool{Path: "AGENTS.md"}}}
+	if _, err := h.ExecuteWorkspaceTool(ctx, read); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing read should report NotFound, got %v", err)
+	}
+	bash := &v3.ExecuteWorkspaceToolRequest{Scope: scope, TaskId: "turn", LeaseToken: begun.LeaseToken, Tool: &v3.ExecuteWorkspaceToolRequest_Bash{Bash: &v3.BashTool{Command: "pwd"}}}
+	if result, err := h.ExecuteWorkspaceTool(ctx, bash); err != nil || result.GetStdout() != "pwd" {
+		t.Fatalf("a missing read fenced the remaining turn: %v", err)
 	}
 }
 

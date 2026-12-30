@@ -276,8 +276,9 @@ func safeError(ctx context.Context, err error) error {
 		return ctx.Err()
 	}
 	var missing *e2b.NotFoundError
+	var missingFile *e2b.FileNotFoundError
 	var gone *e2b.SandboxNotFoundError
-	if errors.As(err, &missing) || errors.As(err, &gone) {
+	if errors.As(err, &missing) || errors.As(err, &missingFile) || errors.As(err, &gone) {
 		return sessioncube.ErrNotFound
 	}
 	return fmt.Errorf("Alibaba sandbox request failed")

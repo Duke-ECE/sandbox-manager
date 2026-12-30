@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Duke-ECE/sandbox-manager/internal/sessioncube"
+	e2b "github.com/aliyun-fc/e2b-go-sdk"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -283,6 +284,13 @@ func TestRejectInvalidConfiguration(t *testing.T) {
 		if _, err := New(cfg); err == nil {
 			t.Fatal("accepted invalid config")
 		}
+	}
+}
+
+func TestMissingWorkspaceFileMapsToNotFound(t *testing.T) {
+	err := safeError(context.Background(), &e2b.FileNotFoundError{Message: "missing"})
+	if !errors.Is(err, sessioncube.ErrNotFound) {
+		t.Fatalf("missing file did not map to ErrNotFound: %v", err)
 	}
 }
 

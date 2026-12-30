@@ -24,6 +24,18 @@ var localArchiveLimits = ArchiveLimits{MaxBytes: 100 << 20, MaxFileBytes: 1 << 2
 // identity before restoration ensures a failed restore cannot start a second
 // billable instance or expose a partial workspace to the next tool.
 func (c *Controller) Execute(ctx context.Context, session, owner, task, token string, provider ManagedProvider, archives ArchiveReader, template string, now time.Time, run func(Sandbox) error) error {
+	return c.execute(ctx, session, owner, task, token, provider, archives, template, now, run, false)
+}
+
+// ExecuteRead performs a workspace read under the same lease and lifecycle
+// reservation as Execute. A read error (for example a missing file) is not an
+// uncertain side effect, so it must not fence the task lease for the remaining
+// calls in the same turn.
+func (c *Controller) ExecuteRead(ctx context.Context, session, owner, task, token string, provider ManagedProvider, archives ArchiveReader, template string, now time.Time, run func(Sandbox) error) error {
+	return c.execute(ctx, session, owner, task, token, provider, archives, template, now, run, true)
+}
+
+func (c *Controller) execute(ctx context.Context, session, owner, task, token string, provider ManagedProvider, archives ArchiveReader, template string, now time.Time, run func(Sandbox) error, readOnly bool) error {
 	if provider == nil || run == nil || template == "" {
 		return ErrInvalid
 	}
@@ -113,7 +125,7 @@ func (c *Controller) Execute(ctx context.Context, session, owner, task, token st
 	}
 	doc.State.Lifecycle.Phase = PhaseRunning
 	runErr := run(sandbox)
-	if runErr != nil {
+	if runErr != nil && !readOnly {
 		doc.State.Lifecycle.TaskLeaseUncertain = true
 	}
 	doc.State.Lifecycle.OperationInFlight = false

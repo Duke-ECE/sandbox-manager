@@ -29,6 +29,7 @@ func NewManagedLifecycleHandler(controller *sessioncube.Controller, provider ses
 func (h *LifecycleHandler) ExecuteWorkspaceTool(ctx context.Context, req *v3.ExecuteWorkspaceToolRequest) (*v3.ExecuteWorkspaceToolResponse, error) {
 	scope := req.GetScope()
 	legacy := &v3.ExecuteToolRequest{SessionId: scope.GetSessionId(), TimeoutSeconds: req.GetTimeoutSeconds()}
+	readOnly := false
 	switch tool := req.GetTool().(type) {
 	case *v3.ExecuteWorkspaceToolRequest_Bash:
 		if tool.Bash == nil || strings.TrimSpace(tool.Bash.GetCommand()) == "" {
@@ -36,6 +37,7 @@ func (h *LifecycleHandler) ExecuteWorkspaceTool(ctx context.Context, req *v3.Exe
 		}
 		legacy.Tool = &v3.ExecuteToolRequest_Bash{Bash: tool.Bash}
 	case *v3.ExecuteWorkspaceToolRequest_Read:
+		readOnly = true
 		legacy.Tool = &v3.ExecuteToolRequest_Read{Read: tool.Read}
 	case *v3.ExecuteWorkspaceToolRequest_Write:
 		legacy.Tool = &v3.ExecuteToolRequest_Write{Write: tool.Write}
@@ -45,7 +47,11 @@ func (h *LifecycleHandler) ExecuteWorkspaceTool(ctx context.Context, req *v3.Exe
 		return nil, toStatus(sessioncube.ErrInvalid)
 	}
 	var result *v3.ExecuteToolResponse
-	err := h.controller.Execute(ctx, scope.GetSessionId(), scope.GetOwnerId(), req.GetTaskId(), req.GetLeaseToken(), h.provider, h.archives, h.template, time.Now().UTC(), func(sb sessioncube.Sandbox) error {
+	exec := h.controller.Execute
+	if readOnly {
+		exec = h.controller.ExecuteRead
+	}
+	err := exec(ctx, scope.GetSessionId(), scope.GetOwnerId(), req.GetTaskId(), req.GetLeaseToken(), h.provider, h.archives, h.template, time.Now().UTC(), func(sb sessioncube.Sandbox) error {
 		var err error
 		result, err = NewSessionHandler(sessioncube.BoundTools(scope.GetSessionId(), sb)).ExecuteTool(ctx, legacy)
 		return err
